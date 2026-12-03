@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "netsware-sdk"
+version = "2.3.1"
+description = "Official Netsware SDK for the Business Hours and Scheduled Jobs APIs"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "Netsware Cloud Solutions LLP" }]
+keywords = ["netsware", "business-hours", "scheduled-jobs", "webhooks", "cron"]
+dependencies = []
+
+[project.urls]
+Homepage = "https://netsware.com/sdk"
+Documentation = "https://netsware.com/docs"
+Source = "https://github.com/Netsware/netsware-sdk"
+Issues = "https://github.com/Netsware/netsware-sdk/issues"
+
+[tool.setuptools.packages.find]
+include = ["netsware*"]
