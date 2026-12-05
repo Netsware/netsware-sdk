@@ -56,6 +56,10 @@ Create a free account at [app.netsware.com](https://app.netsware.com).
 - Account and billing: support@netsware.com
 - Security reports: see [SECURITY.md](SECURITY.md)
 
+## Releases
+
+Starting with 2.3.1, each release is built and published from this repository by GitHub Actions. npm shows a provenance statement and PyPI an attestation that link each package to its exact source here.
+
 ## License
 
 [MIT](LICENSE)
