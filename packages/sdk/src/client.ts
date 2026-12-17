@@ -53,13 +53,21 @@ export class Http {
         headers: {
           'X-API-Key': this.apiKey,
           'Content-Type': 'application/json',
-          'User-Agent': 'netsware-sdk-js/2.3.1',
+          'User-Agent': 'netsware-sdk-js/2.3.2',
         },
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
         signal: controller.signal,
       });
       const text = await res.text();
-      const data = text ? JSON.parse(text) : {};
+      let data;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch (err) {
+        // An error page from a proxy in front of the API is not JSON. It must still be reported
+        // as a NetswareError with the real HTTP status, never as a SyntaxError.
+        if (res.ok) throw err;
+        data = {};
+      }
       if (!res.ok) {
         throw new NetswareError(
           res.status,

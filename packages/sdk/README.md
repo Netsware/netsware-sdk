@@ -157,7 +157,10 @@ console.log(m.totals.runs, m.current.active_jobs);
 ## Errors
 
 Non-2xx responses throw `NetswareError` with `status`, `code`, `message`, and
-optional `details` (field-level validation errors).
+optional `details` (field-level validation errors). If a non-2xx answer is not the API's
+own JSON, such as a gateway's HTML error page during a short outage, `code` is `request_failed`
+and `status` is the HTTP status. Timeouts and connection failures raise the standard Node.js errors,
+not `NetswareError`.
 
 ## License
 

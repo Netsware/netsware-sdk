@@ -113,6 +113,13 @@ if held["held_reason"] == "job_limit_reached":
         client.jobs.run_now(held["id"])  # a real run that uses the job allowance
 ```
 
+## Errors
+
+Non-2xx responses raise `NetswareError` with `status` and `code`. If a non-2xx answer is not the API's
+own JSON, such as a gateway's HTML error page during a short outage, `code` is `request_failed`
+and `status` is the HTTP status. Timeouts and connection failures raise the standard Python errors,
+not `NetswareError`.
+
 ## Configuration
 
 ```python

@@ -70,16 +70,19 @@ class _Http:
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("X-API-Key", self._api_key)
         req.add_header("Content-Type", "application/json")
-        req.add_header("User-Agent", "netsware-sdk-python/2.3.1")
+        req.add_header("User-Agent", "netsware-sdk-python/2.3.2")
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 raw = resp.read().decode()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
-            raw = e.read().decode()
+            # An error page from a proxy may use any character set.
+            raw = e.read().decode("utf-8", "replace")
             try:
                 payload = json.loads(raw)
             except Exception:
+                payload = {}
+            if not isinstance(payload, dict):
                 payload = {}
             raise NetswareError(
                 e.code,

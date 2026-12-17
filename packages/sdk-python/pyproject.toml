@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "netsware-sdk"
-version = "2.3.1"
+version = "2.3.2"
 description = "Official Netsware SDK for the Business Hours and Scheduled Jobs APIs"
 readme = "README.md"
 requires-python = ">=3.8"
