@@ -18,7 +18,7 @@ export class RunsClient {
    * `status` is required (there is no success feed — use `jobs.logs(id, { status:'success' })`).
    * `since` defaults to 24h and is hard-capped at 7d. No `total` is returned.
    */
-  list(opts: {
+  async list(opts: {
     status: 'failed' | 'deferred';
     since?: '24h' | '48h' | '7d';
     job?: string;
@@ -39,7 +39,7 @@ export class MetricsClient {
    * 30d and is clamped to your plan retention (7/30/60/90 days). The series is a
    * fixed small size (≤90 daily points).
    */
-  get(opts: { window?: '24h' | '48h' | '7d' | '30d' | '60d' | '90d' } = {}): Promise<Metrics> {
+  async get(opts: { window?: '24h' | '48h' | '7d' | '30d' | '60d' | '90d' } = {}): Promise<Metrics> {
     return this.http.request('GET', '/v1/metrics', { query: { window: opts.window } });
   }
 }

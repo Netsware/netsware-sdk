@@ -3,9 +3,10 @@
  * @description Scheduled Jobs API methods.
  */
 
-import type { Http } from './client.js';
+import { pathSegment, type Http } from './client.js';
 import type {
   Job,
+  JobCommonInput,
   JobStep,
   JobLog,
   OverdueSteps,
@@ -16,6 +17,25 @@ import type {
   UpdateJobInput,
 } from './types.js';
 
+/** The API body fields every job type shares (camelCase input -> snake_case body). */
+function commonBody(input: JobCommonInput): Record<string, unknown> {
+  return {
+    name: input.name,
+    method: input.method,
+    headers: input.headers,
+    retry: input.retry,
+    timeout_seconds: input.timeoutSeconds,
+    success_codes: input.successCodes,
+    business_hours_schedule_id: input.businessHoursScheduleId,
+    business_hours_schedule_ids: input.businessHoursScheduleIds,
+    business_hours_match: input.businessHoursMatch,
+    group_id: input.groupId,
+    notify_channel_ids: input.notifyChannelIds,
+    success_match: input.successMatch,
+    success_match_mode: input.successMatchMode,
+  };
+}
+
 export class JobsClient {
   constructor(private http: Http) {}
 
@@ -24,20 +44,12 @@ export class JobsClient {
     return this.http.request('POST', '/v1/jobs', {
       body: {
         type: 'once',
-        name: input.name,
+        ...commonBody(input),
         url: input.url,
-        method: input.method,
         run_at: input.runAt,
         timezone: input.timezone,
         timezones: input.timezones,
         payload: input.payload,
-        headers: input.headers,
-        retry: input.retry,
-        timeout_seconds: input.timeoutSeconds,
-        success_codes: input.successCodes,
-        business_hours_schedule_id: input.businessHoursScheduleId,
-        business_hours_schedule_ids: input.businessHoursScheduleIds,
-        business_hours_match: input.businessHoursMatch,
       },
     });
   }
@@ -47,17 +59,14 @@ export class JobsClient {
     return this.http.request('POST', '/v1/jobs', {
       body: {
         type: 'recurring',
-        name: input.name,
+        ...commonBody(input),
         url: input.url,
         cron: input.cron,
         timezone: input.timezone,
         timezones: input.timezones,
         payload: input.payload,
-        headers: input.headers,
-        retry: input.retry,
-        business_hours_schedule_id: input.businessHoursScheduleId,
-        business_hours_schedule_ids: input.businessHoursScheduleIds,
-        business_hours_match: input.businessHoursMatch,
+        timing_mode: input.timingMode,
+        jitter_seconds: input.jitterSeconds,
       },
     });
   }
@@ -67,7 +76,7 @@ export class JobsClient {
     return this.http.request('POST', '/v1/jobs', {
       body: {
         type: 'sequence',
-        name: input.name,
+        ...commonBody(input),
         timezone: input.timezone,
         steps: input.steps.map((s) => ({
           delay: s.delay,
@@ -88,12 +97,12 @@ export class JobsClient {
 
   /** Fetch a single job. */
   async get(id: string): Promise<Job> {
-    return this.http.request('GET', `/v1/jobs/${id}`);
+    return this.http.request('GET', `/v1/jobs/${pathSegment(id)}`);
   }
 
   /** Update a job in place (its `type` is immutable). */
   async update(id: string, input: UpdateJobInput): Promise<Job> {
-    return this.http.request('PUT', `/v1/jobs/${id}`, {
+    return this.http.request('PUT', `/v1/jobs/${pathSegment(id)}`, {
       body: {
         name: input.name,
         url: input.url,
@@ -109,6 +118,12 @@ export class JobsClient {
         business_hours_schedule_id: input.businessHoursScheduleId,
         business_hours_schedule_ids: input.businessHoursScheduleIds,
         business_hours_match: input.businessHoursMatch,
+        timing_mode: input.timingMode,
+        jitter_seconds: input.jitterSeconds,
+        group_id: input.groupId,
+        notify_channel_ids: input.notifyChannelIds,
+        success_match: input.successMatch,
+        success_match_mode: input.successMatchMode,
       },
     });
   }
@@ -128,7 +143,7 @@ export class JobsClient {
     id: string,
     opts: { page?: number; limit?: number; status?: 'success' | 'failed' | 'timeout' } = {},
   ): Promise<{ logs: JobLog[]; pagination: Pagination }> {
-    return this.http.request('GET', `/v1/jobs/${id}/logs`, {
+    return this.http.request('GET', `/v1/jobs/${pathSegment(id)}/logs`, {
       query: { page: opts.page, limit: opts.limit, status: opts.status },
     });
   }
@@ -138,27 +153,27 @@ export class JobsClient {
    * run UUID from the logs. 404 if the run is older than your plan's history window.
    */
   async run(id: string, runId: string): Promise<Record<string, unknown>> {
-    return this.http.request('GET', `/v1/jobs/${id}/runs/${runId}`);
+    return this.http.request('GET', `/v1/jobs/${pathSegment(id)}/runs/${pathSegment(runId)}`);
   }
 
-  cancel(id: string): Promise<Job> {
-    return this.http.request('DELETE', `/v1/jobs/${id}`);
+  async cancel(id: string): Promise<Job> {
+    return this.http.request('DELETE', `/v1/jobs/${pathSegment(id)}`);
   }
-  pause(id: string): Promise<Job> {
-    return this.http.request('PUT', `/v1/jobs/${id}/pause`);
+  async pause(id: string): Promise<Job> {
+    return this.http.request('PUT', `/v1/jobs/${pathSegment(id)}/pause`);
   }
-  resume(id: string): Promise<Job> {
-    return this.http.request('PUT', `/v1/jobs/${id}/resume`);
+  async resume(id: string): Promise<Job> {
+    return this.http.request('PUT', `/v1/jobs/${pathSegment(id)}/resume`);
   }
-  retry(id: string): Promise<Job> {
-    return this.http.request('POST', `/v1/jobs/${id}/retry`);
+  async retry(id: string): Promise<Job> {
+    return this.http.request('POST', `/v1/jobs/${pathSegment(id)}/retry`);
   }
   /**
    * A manual test run: runs once immediately and returns the result. Uses the separate test-run
    * allowance, not the job execution allowance. Not for sequences (use `retry`).
    */
-  trigger(id: string): Promise<{ triggered: boolean; success: boolean }> {
-    return this.http.request('POST', `/v1/jobs/${id}/trigger`);
+  async trigger(id: string): Promise<{ triggered: boolean; success: boolean }> {
+    return this.http.request('POST', `/v1/jobs/${pathSegment(id)}/trigger`);
   }
   /**
    * Run a one-time job held at the monthly job limit (`held_reason` `"job_limit_reached"`) as a
@@ -167,8 +182,8 @@ export class JobsClient {
    * `execution_limit_reached` while the allowance is still used up (the job stays held); 422
    * `invalid_state` for a job that is not held.
    */
-  runNow(id: string): Promise<Job> {
-    return this.http.request('POST', `/v1/jobs/${id}/run-now`);
+  async runNow(id: string): Promise<Job> {
+    return this.http.request('POST', `/v1/jobs/${pathSegment(id)}/run-now`);
   }
   /**
    * Continue a sequence held at the monthly job limit (or a disabled sequence with overdue steps).
@@ -177,7 +192,7 @@ export class JobsClient {
    * `execution_limit_reached` for `send_now` or `shift` while the allowance is used up (`skip`
    * still works); 422 `invalid_state` when the sequence is not waiting for this decision.
    */
-  continueSequence(id: string, overdueSteps: OverdueSteps): Promise<Job & { steps: JobStep[] }> {
-    return this.http.request('POST', `/v1/jobs/${id}/continue`, { body: { overdue_steps: overdueSteps } });
+  async continueSequence(id: string, overdueSteps: OverdueSteps): Promise<Job & { steps: JobStep[] }> {
+    return this.http.request('POST', `/v1/jobs/${pathSegment(id)}/continue`, { body: { overdue_steps: overdueSteps } });
   }
 }

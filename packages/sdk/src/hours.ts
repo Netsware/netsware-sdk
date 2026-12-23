@@ -3,8 +3,8 @@
  * @description Business Hours API methods.
  */
 
-import type { Http } from './client.js';
-import type { CheckParams, CheckResult, CreateScheduleInput } from './types.js';
+import { pathSegment, type Http } from './client.js';
+import type { CheckParams, CheckResult, CreateScheduleInput, ListSchedulesFilters } from './types.js';
 
 export class HoursClient {
   constructor(private http: Http) {}
@@ -39,6 +39,7 @@ export class HoursClient {
       timezones: input.timezones,
       country_code: input.country,
       region: input.region,
+      regions: input.regions,
       respect_holidays: input.respectHolidays ?? true,
       days: input.days,
       open_time: input.openTime,
@@ -54,19 +55,23 @@ export class HoursClient {
     return this.http.request('POST', '/v1/hours/schedules', { body: this.scheduleBody(input) });
   }
 
-  /** List the API key's schedules. */
-  async listSchedules(): Promise<{ schedules: unknown[]; total: number }> {
-    return this.http.request('GET', '/v1/hours/schedules');
+  /** List the account's schedules, filtered and paginated (newest first). */
+  async listSchedules(
+    filters: ListSchedulesFilters = {},
+  ): Promise<{ schedules: Record<string, unknown>[]; page: number; limit: number; total: number; has_more: boolean; next_page: number | null }> {
+    return this.http.request('GET', '/v1/hours/schedules', {
+      query: { status: filters.status, country: filters.country, page: filters.page, limit: filters.limit },
+    });
   }
 
   /** Fetch a schedule's full detail. */
   async getSchedule(id: string): Promise<unknown> {
-    return this.http.request('GET', `/v1/hours/schedules/${id}`);
+    return this.http.request('GET', `/v1/hours/schedules/${pathSegment(id)}`);
   }
 
   /** Check a saved schedule's current open/closed status. */
   async checkSchedule(id: string): Promise<Record<string, unknown>> {
-    return this.http.request('GET', `/v1/hours/schedules/${id}/check`);
+    return this.http.request('GET', `/v1/hours/schedules/${pathSegment(id)}/check`);
   }
 
   /**
@@ -74,12 +79,12 @@ export class HoursClient {
    * subscriptions stay linked.
    */
   async updateSchedule(id: string, input: CreateScheduleInput): Promise<unknown> {
-    return this.http.request('PUT', `/v1/hours/schedules/${id}`, { body: this.scheduleBody(input) });
+    return this.http.request('PUT', `/v1/hours/schedules/${pathSegment(id)}`, { body: this.scheduleBody(input) });
   }
 
   /** Delete a schedule (soft by default; `{ permanent: true }` hard-deletes). */
   async deleteSchedule(id: string, opts: { permanent?: boolean } = {}): Promise<unknown> {
-    return this.http.request('DELETE', `/v1/hours/schedules/${id}`, {
+    return this.http.request('DELETE', `/v1/hours/schedules/${pathSegment(id)}`, {
       query: { permanent: opts.permanent ? 'true' : undefined },
     });
   }
@@ -101,7 +106,7 @@ export class HoursClient {
 
   /** Turn a schedule on (`true`) or off (`false`) without changing its hours. */
   async setScheduleActive(id: string, isActive: boolean): Promise<Record<string, unknown>> {
-    return this.http.request('PUT', `/v1/hours/schedules/${id}/active`, { body: { is_active: isActive } });
+    return this.http.request('PUT', `/v1/hours/schedules/${pathSegment(id)}/active`, { body: { is_active: isActive } });
   }
 
   /** Supported countries with their timezones and weekend days (0 = Sunday … 6 = Saturday). */

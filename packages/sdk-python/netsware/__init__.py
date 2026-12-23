@@ -32,28 +32,74 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any, List, Optional
 
-__all__ = ["Netsware", "NetswareError", "verify_webhook"]
+__all__ = ["Netsware", "NetswareError", "verify_webhook", "SDK_VERSION"]
 
+SDK_VERSION = "2.4.0"
 DEFAULT_BASE_URL = "https://app.netsware.com"
+_UA_SUFFIX = re.compile(r"^[\x21-\x7e][\x20-\x7e]{0,99}$")
 
 
 class NetswareError(Exception):
-    def __init__(self, status: int, code: str, message: str):
+    """A non-2xx API answer. ``retry_after``: seconds from the ``Retry-After`` header (429/503)
+    or ``None``. ``body``: the API's full JSON error (``error``, ``message``, ``fields``, ``docs``,
+    ``help``, ...)."""
+
+    def __init__(self, status: int, code: str, message: str,
+                 retry_after: Optional[int] = None, body: Optional[dict] = None):
         super().__init__(f"[{status}] {code}: {message}")
         self.status = status
         self.code = code
+        self.retry_after = retry_after
+        self.body = body or {}
+        self.fields = self.body.get("fields")
+
+
+def _seg(value) -> str:
+    """One path segment (an id or a name), encoded so it can never change the request path.
+    Empty, ``.`` and ``..`` are refused before any request."""
+    v = "" if value is None else str(value)
+    if v in ("", ".", ".."):
+        raise ValueError(f'Netsware: invalid id "{v}"')
+    return urllib.parse.quote(v, safe="")
+
+
+def _retry_after(h: Optional[str]) -> Optional[int]:
+    if not h:
+        return None
+    h = h.strip()
+    if h.isdigit():
+        return int(h)
+    try:
+        from email.utils import parsedate_to_datetime
+        return max(0, int(parsedate_to_datetime(h).timestamp() - time.time() + 0.999))
+    except Exception:
+        return None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The API never redirects. Refusing redirects means the API key is never re-sent to
+    another address (urllib would otherwise copy the X-API-Key header to the new URL)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "redirect refused", headers, fp)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 class _Http:
-    def __init__(self, api_key: str, base_url: str, timeout: float):
+    def __init__(self, api_key: str, base_url: str, timeout: float, user_agent: str):
         self._api_key = api_key
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
+        self._user_agent = user_agent
 
     def request(self, method: str, path: str, query: Optional[dict] = None,
                 body: Optional[dict] = None) -> Any:
@@ -70,9 +116,9 @@ class _Http:
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("X-API-Key", self._api_key)
         req.add_header("Content-Type", "application/json")
-        req.add_header("User-Agent", "netsware-sdk-python/2.3.2")
+        req.add_header("User-Agent", self._user_agent)
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            with _OPENER.open(req, timeout=self._timeout) as resp:
                 raw = resp.read().decode()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
@@ -88,6 +134,8 @@ class _Http:
                 e.code,
                 payload.get("error", "request_failed"),
                 payload.get("message", f"Request failed with status {e.code}"),
+                retry_after=_retry_after(e.headers.get("Retry-After") if e.headers else None),
+                body=payload,
             ) from None
 
 
@@ -117,33 +165,37 @@ class _Hours:
     def create_schedule(self, name: str, days: List[str], open_time: str, close_time: str,
                         timezone: Optional[str] = None, country: Optional[str] = None,
                         respect_holidays: bool = True, timezones: Optional[list] = None,
-                        region: Optional[str] = None) -> dict:
+                        region: Optional[str] = None, regions: Optional[list] = None) -> dict:
         """Create a schedule. A single ``open_time``/``close_time`` applies to all
-        ``days`` (list of MON..SUN). Pass ``timezones`` (list) for one per zone."""
+        ``days`` (list of MON..SUN). Pass ``timezones`` (list) for one per zone, or
+        ``regions`` (list of ``{"code", "timezone"?}``) for one per state/region."""
         return self._http.request("POST", "/v1/hours/schedules", body={
             "name": name, "timezone": timezone, "timezones": timezones,
-            "country_code": country, "region": region,
+            "country_code": country, "region": region, "regions": regions,
             "respect_holidays": respect_holidays,
             "days": days, "open_time": open_time, "close_time": close_time,
         })
 
-    def list_schedules(self) -> dict:
-        """List the API key's schedules."""
-        return self._http.request("GET", "/v1/hours/schedules")
+    def list_schedules(self, status: Optional[str] = None, country: Optional[str] = None,
+                       page: Optional[int] = None, limit: Optional[int] = None) -> dict:
+        """List the account's schedules. ``status``: active, disabled or deleted (default: not
+        deleted); ``limit`` 1 to 100 (default 25)."""
+        return self._http.request("GET", "/v1/hours/schedules", query={
+            "status": status, "country": country, "page": page, "limit": limit})
 
     def get_schedule(self, schedule_id: str) -> dict:
         """Fetch a schedule's full detail."""
-        return self._http.request("GET", f"/v1/hours/schedules/{schedule_id}")
+        return self._http.request("GET", f"/v1/hours/schedules/{_seg(schedule_id)}")
 
     def check_schedule(self, schedule_id: str) -> dict:
         """Check a saved schedule's current open/closed status."""
-        return self._http.request("GET", f"/v1/hours/schedules/{schedule_id}/check")
+        return self._http.request("GET", f"/v1/hours/schedules/{_seg(schedule_id)}/check")
 
     def update_schedule(self, schedule_id: str, name: str, days: List[str], open_time: str,
                         close_time: str, timezone: Optional[str] = None, country: Optional[str] = None,
                         respect_holidays: bool = True, region: Optional[str] = None) -> dict:
         """Update a schedule in place (keeps its id)."""
-        return self._http.request("PUT", f"/v1/hours/schedules/{schedule_id}", body={
+        return self._http.request("PUT", f"/v1/hours/schedules/{_seg(schedule_id)}", body={
             "name": name, "timezone": timezone, "country_code": country, "region": region,
             "respect_holidays": respect_holidays,
             "days": days, "open_time": open_time, "close_time": close_time,
@@ -151,7 +203,7 @@ class _Hours:
 
     def delete_schedule(self, schedule_id: str, permanent: bool = False) -> dict:
         """Delete a schedule (soft by default; ``permanent=True`` hard-deletes)."""
-        return self._http.request("DELETE", f"/v1/hours/schedules/{schedule_id}",
+        return self._http.request("DELETE", f"/v1/hours/schedules/{_seg(schedule_id)}",
                                   query={"permanent": "true" if permanent else None})
 
     def schedule_stats(self) -> dict:
@@ -165,7 +217,7 @@ class _Hours:
 
     def set_schedule_active(self, schedule_id: str, is_active: bool) -> dict:
         """Turn a schedule on (True) or off (False) without changing its hours."""
-        return self._http.request("PUT", f"/v1/hours/schedules/{schedule_id}/active",
+        return self._http.request("PUT", f"/v1/hours/schedules/{_seg(schedule_id)}/active",
                                   body={"is_active": is_active})
 
     def countries(self) -> dict:
@@ -191,9 +243,13 @@ class _Jobs:
                  payload: Optional[dict] = None, headers: Optional[dict] = None,
                  retry: Optional[dict] = None, timeout_seconds: Optional[int] = None,
                  success_codes: Optional[list] = None, business_hours_schedule_id: Optional[str] = None,
-                 timezones: Optional[list] = None) -> dict:
-        """Schedule a one-time job. Pass ``timezones`` (list) for one per zone."""
+                 timezones: Optional[list] = None, **extra) -> dict:
+        """Schedule a one-time job. Pass ``timezones`` (list) for one per zone. ``extra`` takes
+        any other job field by its API name: ``method``, ``business_hours_schedule_ids``,
+        ``business_hours_match``, ``group_id``, ``notify_channel_ids``, ``success_match``,
+        ``success_match_mode``."""
         return self._http.request("POST", "/v1/jobs", body={
+            **extra,
             "type": "once", "name": name, "url": url, "run_at": run_at,
             "timezone": timezone, "timezones": timezones, "payload": payload or {},
             "headers": headers, "retry": retry, "timeout_seconds": timeout_seconds,
@@ -203,23 +259,31 @@ class _Jobs:
     def recurring(self, url: str, cron: str, timezone: Optional[str] = None, name: Optional[str] = None,
                   payload: Optional[dict] = None, headers: Optional[dict] = None,
                   retry: Optional[dict] = None, business_hours_schedule_id: Optional[str] = None,
-                  timezones: Optional[list] = None) -> dict:
-        """Schedule a recurring (cron) job. Pass ``timezones`` (list) for one per zone.
+                  timezones: Optional[list] = None, **extra) -> dict:
+        """Schedule a recurring (cron) job. Pass ``timezones`` (list) for one per zone. ``extra``
+        takes any other job field by its API name: ``method``, ``timeout_seconds``,
+        ``success_codes``, ``timing_mode``, ``jitter_seconds``, ``business_hours_schedule_ids``,
+        ``business_hours_match``, ``group_id``, ``notify_channel_ids``, ``success_match``,
+        ``success_match_mode``.
 
         ``retry`` is accepted but not used: a recurring job is not retried within a run. A
         failed run sends its failure alert and the job runs again at its next scheduled time.
         """
         return self._http.request("POST", "/v1/jobs", body={
+            **extra,
             "type": "recurring", "name": name, "url": url, "cron": cron,
             "timezone": timezone, "timezones": timezones, "payload": payload or {},
             "headers": headers, "retry": retry,
             "business_hours_schedule_id": business_hours_schedule_id,
         })
 
-    def sequence(self, timezone: str, steps: list, name: Optional[str] = None) -> dict:
+    def sequence(self, timezone: str, steps: list, name: Optional[str] = None, **extra) -> dict:
         """Create a multi-step sequence job. ``steps`` = list of
-        ``{"delay", "delay_unit", "url", "payload"}``."""
+        ``{"delay", "delay_unit", "url", "payload"}``. ``extra`` takes job-level fields by their
+        API name (``headers`` and ``method`` apply to every step; ``business_hours_schedule_ids``,
+        ``business_hours_match``, ``group_id``, ``notify_channel_ids``, ...)."""
         return self._http.request("POST", "/v1/jobs", body={
+            **extra,
             "type": "sequence", "name": name, "timezone": timezone, "steps": steps,
         })
 
@@ -237,14 +301,16 @@ class _Jobs:
         its own. Sequences also carry ``steps`` (``step_number``, ``planned_at``, ``run_at``,
         ``status``, ``completed_at``).
         """
-        return self._http.request("GET", f"/v1/jobs/{job_id}")
+        return self._http.request("GET", f"/v1/jobs/{_seg(job_id)}")
 
     def update(self, job_id: str, **fields) -> dict:
         """Update a job in place (its ``type`` is immutable). Pass any of: ``name``,
         ``url``, ``method``, ``timezone``, ``run_at``, ``cron``, ``payload``,
         ``headers``, ``retry``, ``timeout_seconds``, ``success_codes``,
-        ``business_hours_schedule_id``/``_ids``, ``business_hours_match``."""
-        return self._http.request("PUT", f"/v1/jobs/{job_id}", body=fields)
+        ``business_hours_schedule_id``/``_ids``, ``business_hours_match``, ``timing_mode``,
+        ``jitter_seconds``, ``group_id``, ``notify_channel_ids``, ``success_match``,
+        ``success_match_mode``. A field set to ``None`` is left unchanged (not cleared)."""
+        return self._http.request("PUT", f"/v1/jobs/{_seg(job_id)}", body=fields)
 
     def stats(self) -> dict:
         return self._http.request("GET", "/v1/jobs/stats")
@@ -259,26 +325,26 @@ class _Jobs:
         ``{"logs": [...], "pagination": {...}}`` — ``logs`` is always a list.
         """
         query = {"page": page, "limit": limit, "status": status}
-        return self._http.request("GET", f"/v1/jobs/{job_id}/logs", query=query)
+        return self._http.request("GET", f"/v1/jobs/{_seg(job_id)}/logs", query=query)
 
     def run(self, job_id: str, run_id: str) -> dict:
         """One run in detail, with every attempt. ``run_id`` is the run UUID from the logs.
 
         404 if the run is older than your plan's history window.
         """
-        return self._http.request("GET", f"/v1/jobs/{job_id}/runs/{run_id}")
+        return self._http.request("GET", f"/v1/jobs/{_seg(job_id)}/runs/{_seg(run_id)}")
 
     def cancel(self, job_id: str) -> dict:
-        return self._http.request("DELETE", f"/v1/jobs/{job_id}")
+        return self._http.request("DELETE", f"/v1/jobs/{_seg(job_id)}")
 
     def pause(self, job_id: str) -> dict:
-        return self._http.request("PUT", f"/v1/jobs/{job_id}/pause")
+        return self._http.request("PUT", f"/v1/jobs/{_seg(job_id)}/pause")
 
     def resume(self, job_id: str) -> dict:
-        return self._http.request("PUT", f"/v1/jobs/{job_id}/resume")
+        return self._http.request("PUT", f"/v1/jobs/{_seg(job_id)}/resume")
 
     def retry(self, job_id: str) -> dict:
-        return self._http.request("POST", f"/v1/jobs/{job_id}/retry")
+        return self._http.request("POST", f"/v1/jobs/{_seg(job_id)}/retry")
 
     def trigger(self, job_id: str) -> dict:
         """A manual test run: runs once immediately and returns the result.
@@ -286,7 +352,7 @@ class _Jobs:
         Uses the separate test-run allowance, not the job execution allowance.
         Not for sequences (use ``retry``).
         """
-        return self._http.request("POST", f"/v1/jobs/{job_id}/trigger")
+        return self._http.request("POST", f"/v1/jobs/{_seg(job_id)}/trigger")
 
     def run_now(self, job_id: str) -> dict:
         """Run a one-time job held at the monthly job limit as a REAL run, as soon as possible.
@@ -296,7 +362,7 @@ class _Jobs:
         ``trigger`` for that). Errors: 429 ``execution_limit_reached`` while the allowance is
         still used up (the job stays held); 422 ``invalid_state`` for a job that is not held.
         """
-        return self._http.request("POST", f"/v1/jobs/{job_id}/run-now")
+        return self._http.request("POST", f"/v1/jobs/{_seg(job_id)}/run-now")
 
     def continue_sequence(self, job_id: str, overdue_steps: str) -> dict:
         """Continue a sequence held at the monthly job limit (or a disabled sequence with
@@ -315,7 +381,7 @@ class _Jobs:
         up (``skip`` still works); 422 ``invalid_state`` when the sequence is not waiting for
         this decision.
         """
-        return self._http.request("POST", f"/v1/jobs/{job_id}/continue",
+        return self._http.request("POST", f"/v1/jobs/{_seg(job_id)}/continue",
                                   body={"overdue_steps": overdue_steps})
 
 
@@ -346,16 +412,16 @@ class _Webhooks:
             body["is_active"] = is_active
         if events is not None:
             body["events"] = events
-        return self._http.request("PATCH", f"/v1/webhooks/endpoints/{endpoint_id}", body=body)
+        return self._http.request("PATCH", f"/v1/webhooks/endpoints/{_seg(endpoint_id)}", body=body)
 
     def delete_endpoint(self, endpoint_id: str) -> dict:
-        return self._http.request("DELETE", f"/v1/webhooks/endpoints/{endpoint_id}")
+        return self._http.request("DELETE", f"/v1/webhooks/endpoints/{_seg(endpoint_id)}")
 
     def test_endpoint(self, endpoint_id: str) -> dict:
-        return self._http.request("POST", f"/v1/webhooks/endpoints/{endpoint_id}/test")
+        return self._http.request("POST", f"/v1/webhooks/endpoints/{_seg(endpoint_id)}/test")
 
     def endpoint_deliveries(self, endpoint_id: str) -> dict:
-        return self._http.request("GET", f"/v1/webhooks/endpoints/{endpoint_id}/deliveries")
+        return self._http.request("GET", f"/v1/webhooks/endpoints/{_seg(endpoint_id)}/deliveries")
 
     # ── Single-event (legacy): kept for back-compat; prefer endpoints ───────
 
@@ -369,13 +435,13 @@ class _Webhooks:
         return self._http.request("GET", "/v1/webhooks")
 
     def delete(self, webhook_id: str) -> dict:
-        return self._http.request("DELETE", f"/v1/webhooks/{webhook_id}")
+        return self._http.request("DELETE", f"/v1/webhooks/{_seg(webhook_id)}")
 
     def test(self, webhook_id: str) -> dict:
-        return self._http.request("POST", f"/v1/webhooks/{webhook_id}/test")
+        return self._http.request("POST", f"/v1/webhooks/{_seg(webhook_id)}/test")
 
     def deliveries(self, webhook_id: str) -> dict:
-        return self._http.request("GET", f"/v1/webhooks/{webhook_id}/deliveries")
+        return self._http.request("GET", f"/v1/webhooks/{_seg(webhook_id)}/deliveries")
 
 
 class _Groups:
@@ -387,17 +453,17 @@ class _Groups:
         return self._http.request("GET", "/v1/groups", query={"page": page, "limit": limit})
 
     def get(self, group_id: str) -> dict:
-        return self._http.request("GET", f"/v1/groups/{group_id}")
+        return self._http.request("GET", f"/v1/groups/{_seg(group_id)}")
 
     def create(self, name: str) -> dict:
         return self._http.request("POST", "/v1/groups", body={"name": name})
 
     def rename(self, group_id: str, name: str) -> dict:
-        return self._http.request("PATCH", f"/v1/groups/{group_id}", body={"name": name})
+        return self._http.request("PATCH", f"/v1/groups/{_seg(group_id)}", body={"name": name})
 
     def delete(self, group_id: str) -> dict:
         """Delete a group (its jobs are ungrouped, not deleted)."""
-        return self._http.request("DELETE", f"/v1/groups/{group_id}")
+        return self._http.request("DELETE", f"/v1/groups/{_seg(group_id)}")
 
 
 class _Variables:
@@ -417,7 +483,7 @@ class _Variables:
         })
 
     def delete(self, name: str, group_id: Optional[str] = None) -> dict:
-        return self._http.request("DELETE", f"/v1/variables/{urllib.parse.quote(name)}",
+        return self._http.request("DELETE", f"/v1/variables/{_seg(name)}",
                                   query={"group_id": group_id})
 
 
@@ -458,10 +524,14 @@ class _Usage:
 
 
 class Netsware:
-    def __init__(self, api_key: str, base_url: str = DEFAULT_BASE_URL, timeout: float = 30.0):
+    def __init__(self, api_key: str, base_url: str = DEFAULT_BASE_URL, timeout: float = 30.0,
+                 user_agent_suffix: Optional[str] = None):
         if not api_key:
             raise ValueError("Netsware: an API key is required")
-        http = _Http(api_key, base_url, timeout)
+        if user_agent_suffix is not None and not _UA_SUFFIX.fullmatch(user_agent_suffix):
+            raise ValueError("Netsware: user_agent_suffix must be 1 to 100 printable ASCII characters")
+        ua = f"netsware-sdk-python/{SDK_VERSION}" + (f" {user_agent_suffix}" if user_agent_suffix else "")
+        http = _Http(api_key, base_url, timeout, ua)
         self.hours = _Hours(http)
         self.jobs = _Jobs(http)
         self.groups = _Groups(http)

@@ -6,7 +6,7 @@
  * `value: null` for it — the plaintext never leaves the platform.
  */
 
-import type { Http } from './client.js';
+import { pathSegment, type Http } from './client.js';
 import type { Variable, SetVariableInput } from './types.js';
 
 export class VariablesClient {
@@ -18,7 +18,7 @@ export class VariablesClient {
   }
 
   /** Create or update a variable by name (per group). Returns `{ name, saved }`. */
-  set(input: SetVariableInput): Promise<{ name: string; saved: boolean }> {
+  async set(input: SetVariableInput): Promise<{ name: string; saved: boolean }> {
     return this.http.request('PUT', '/v1/variables', {
       body: {
         name: input.name,
@@ -30,8 +30,8 @@ export class VariablesClient {
   }
 
   /** Delete a variable by name (optionally within a group). */
-  delete(name: string, opts: { groupId?: string } = {}): Promise<{ ok?: boolean; deleted?: boolean }> {
-    return this.http.request('DELETE', `/v1/variables/${encodeURIComponent(name)}`, {
+  async delete(name: string, opts: { groupId?: string } = {}): Promise<{ ok?: boolean; deleted?: boolean }> {
+    return this.http.request('DELETE', `/v1/variables/${pathSegment(name)}`, {
       query: { group_id: opts.groupId },
     });
   }

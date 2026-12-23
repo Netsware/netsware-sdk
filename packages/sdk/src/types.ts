@@ -8,6 +8,14 @@ export interface NetswareOptions {
   baseUrl?: string;
   /** Per-request timeout in ms. Defaults to 30000. */
   timeoutMs?: number;
+  /** Appended to the User-Agent, e.g. `my-app/1.2.0` (1 to 100 printable ASCII characters). */
+  userAgentSuffix?: string;
+  /**
+   * A fetch implementation to use instead of the global `fetch`. It must pass `init.redirect`
+   * and `init.signal` through unchanged: the client asks for redirects to be refused and relies
+   * on the signal for timeouts and cancellation.
+   */
+  fetch?: typeof fetch;
 }
 
 /* ── Business Hours ─────────────────────────────────────────────────────── */
@@ -54,6 +62,22 @@ export interface CreateScheduleInput {
   openTime: string;
   /** Close time, `HH:MM` (earlier than `openTime` = overnight shift). */
   closeTime: string;
+  /**
+   * State mode (create only): one schedule per state/region, each with that region's timezone
+   * unless you give one. Cannot be combined with `timezones` or `region`.
+   */
+  regions?: { code: string; timezone?: string }[];
+}
+
+/** Filters for `hours.listSchedules`. */
+export interface ListSchedulesFilters {
+  /** `active`, `disabled` or `deleted`. Default: every schedule that is not deleted. */
+  status?: 'active' | 'disabled' | 'deleted';
+  /** ISO 3166-1 alpha-2 country. */
+  country?: string;
+  page?: number;
+  /** 1 to 100, default 25. */
+  limit?: number;
 }
 
 /* ── Scheduled Jobs ─────────────────────────────────────────────────────── */
@@ -64,22 +88,32 @@ export interface RetryConfig {
   backoff?: 'exponential' | 'fixed';
   /** Flat (fixed) / starting (exponential) delay between retries, seconds (60..1800). */
   base_seconds?: number;
-  /** Exponential backoff cap, seconds (300..7200). Ignored for fixed backoff. */
+  /**
+   * Our exponential backoff cap, seconds (300..7200). Ignored for fixed backoff. When your URL
+   * answers 429 or 503 with `Retry-After`, the next try waits at least that long (up to 6 hours).
+   */
   max_seconds?: number;
+  /**
+   * Which failures are retried. `any_failure` (default): every failure. `temporary_errors`: only
+   * timeouts, connection failures and HTTP 408, 425, 429 and 5xx; any other failure ends the job.
+   */
+  on?: 'any_failure' | 'temporary_errors';
 }
 
-export interface ScheduleJobInput {
+/** `string & {}` keeps any string valid (as before 2.4.0) while editors still suggest the methods. */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS' | (string & {});
+
+/** Settings every job type accepts. */
+export interface JobCommonInput {
   name?: string;
-  url: string;
-  runAt: string;
-  timezone?: string;
-  /** One form, many zones: creates one job per timezone. */
-  timezones?: string[];
-  payload?: Record<string, unknown>;
+  /** HTTP method of the call. Default `POST`. */
+  method?: HttpMethod;
+  /** Request headers. A sequence sends the same headers on every step. */
   headers?: Record<string, string>;
-  method?: string;
   retry?: RetryConfig;
+  /** Seconds to wait for your URL to answer, 1 to 300. Default 30. */
   timeoutSeconds?: number;
+  /** HTTP status codes counted as success. Default `[200, 201, 202, 204]`. */
   successCodes?: number[];
   /** Legacy single business-hours link (alias of a 1-element set). */
   businessHoursScheduleId?: string;
@@ -87,28 +121,41 @@ export interface ScheduleJobInput {
   businessHoursScheduleIds?: string[];
   /** How to combine multiple schedules: `any` (union) or `all` (intersection). */
   businessHoursMatch?: 'any' | 'all';
+  /** Put the job in a group (`grp_...`). */
+  groupId?: string;
+  /** Alert channels (`nch_...`) told when the job fails. */
+  notifyChannelIds?: string[];
+  /** Text the response body must (or must not) contain for a run to count as a success, up to 500 characters. */
+  successMatch?: string;
+  /** How `successMatch` is applied. Default `contains`. */
+  successMatchMode?: 'contains' | 'not_contains' | 'regex';
 }
 
-export interface RecurringJobInput {
-  name?: string;
+export interface ScheduleJobInput extends JobCommonInput {
+  url: string;
+  runAt: string;
+  timezone?: string;
+  /** One form, many zones: creates one job per timezone. */
+  timezones?: string[];
+  payload?: Record<string, unknown>;
+}
+
+export interface RecurringJobInput extends JobCommonInput {
   url: string;
   cron: string;
   timezone?: string;
   /** One form, many zones: creates one job per timezone. */
   timezones?: string[];
   payload?: Record<string, unknown>;
-  headers?: Record<string, string>;
   /**
    * Accepted but not used: a recurring job is not retried within a run. A failed run sends its
    * failure alert and the job runs again at its next scheduled time.
    */
   retry?: RetryConfig;
-  /** Legacy single business-hours link (alias of a 1-element set). */
-  businessHoursScheduleId?: string;
-  /** Business-hours schedules to gate on, combined by `businessHoursMatch`. */
-  businessHoursScheduleIds?: string[];
-  /** How to combine multiple schedules: `any` (union) or `all` (intersection). */
-  businessHoursMatch?: 'any' | 'all';
+  /** `exact` (default) or `jitter`: each run starts at a random moment up to `jitterSeconds` after its time. */
+  timingMode?: 'exact' | 'jitter';
+  /** 1 to 3600. Required when `timingMode` is `jitter`. */
+  jitterSeconds?: number;
 }
 
 export interface SequenceStepInput {
@@ -118,8 +165,7 @@ export interface SequenceStepInput {
   payload?: Record<string, unknown>;
 }
 
-export interface SequenceJobInput {
-  name?: string;
+export interface SequenceJobInput extends JobCommonInput {
   timezone: string;
   steps: SequenceStepInput[];
 }
@@ -154,6 +200,8 @@ export interface Job {
    * reset (runs skipped during the limit are not made up later). Otherwise `null`.
    */
   limit_reason: 'job_limit_reached' | null;
+  /** Which failures are retried (see `RetryConfig.on`). */
+  retry_on?: 'any_failure' | 'temporary_errors';
   /** Sequences only, on `jobs.get` and `jobs.continueSequence`: every step. */
   steps?: JobStep[];
   [key: string]: unknown;
@@ -203,7 +251,7 @@ export interface Pagination {
 export interface UpdateJobInput {
   name?: string | null;
   url?: string;
-  method?: string;
+  method?: HttpMethod;
   timezone?: string;
   runAt?: string;
   cron?: string;
@@ -215,6 +263,16 @@ export interface UpdateJobInput {
   businessHoursScheduleId?: string | null;
   businessHoursScheduleIds?: string[] | null;
   businessHoursMatch?: 'any' | 'all';
+  /** Recurring jobs: `exact` or `jitter` (with `jitterSeconds`). */
+  timingMode?: 'exact' | 'jitter';
+  jitterSeconds?: number;
+  /** `null` takes the job out of its group. */
+  groupId?: string | null;
+  /** `null` removes every alert channel. */
+  notifyChannelIds?: string[] | null;
+  /** `null` removes the body check. */
+  successMatch?: string | null;
+  successMatchMode?: 'contains' | 'not_contains' | 'regex';
 }
 
 /* ── Groups ─────────────────────────────────────────────────────────────── */

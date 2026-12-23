@@ -1,6 +1,7 @@
 name: Publish
 
-# Publishes both SDKs when a version tag such as v2.3.1 is pushed.
+# Publishes both SDKs when a version tag such as v2.3.1 is pushed, and the MCP server
+# (netsware-mcp) when a tag such as mcp-v0.1.0 is pushed. The two never trigger each other.
 # Token-free: npm and PyPI trusted publishing (OpenID Connect), so no long-lived
 # publishing secret exists anywhere. Every npm release carries a provenance statement
 # and every PyPI release a signed attestation, both pointing back to this repository.
@@ -8,11 +9,13 @@ on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'mcp-v[0-9]+.[0-9]+.[0-9]+'
 
 permissions: {}
 
 jobs:
   check:
+    if: startsWith(github.ref_name, 'v')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -45,12 +48,13 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      # npm 11.5 or later is needed for trusted publishing. Pinned to 11: npm 12 needs a
-      # newer Node than some runners have.
-      - run: npm install -g npm@11
+      # npm 11.5.1 or later is needed for trusted publishing. Pinned to one exact version so a
+      # publish never runs an npm release nobody has tried.
+      - run: npm install -g npm@11.19.0
       # Installs exactly the committed lockfile, so a publish can never pull an unexpected
       # dependency version at build time.
-      - run: npm ci
+      # No dependency install scripts while a publish token can be requested.
+      - run: npm ci --ignore-scripts
       - run: npm run build
       - run: npm publish --access public --provenance
 
@@ -78,3 +82,42 @@ jobs:
           packages-dir: packages/sdk-python/dist
           # A re-run of the same tag must not fail just because this version is already up.
           skip-existing: true
+
+  check-mcp:
+    if: startsWith(github.ref_name, 'mcp-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Tag matches the MCP package version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          v="${TAG#mcp-v}"
+          node -e "const p=require('./packages/mcp/package.json'); if (p.version !== process.argv[1]) { console.error('package.json is ' + p.version); process.exit(1) }" "$v"
+
+  publish-mcp:
+    needs: check-mcp
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # trusted publishing + provenance
+    defaults:
+      run:
+        working-directory: packages/mcp
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - run: npm install -g npm@11.19.0
+      # No dependency install scripts while a publish token can be requested.
+      - run: npm ci --ignore-scripts
+      # prepublishOnly type-checks and builds the single bundled file plus its licence list.
+      - run: npm publish --access public --provenance

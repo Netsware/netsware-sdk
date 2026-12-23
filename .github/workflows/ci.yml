@@ -1,6 +1,6 @@
 name: CI
 
-# Builds and checks both SDKs on every push to main and on every pull request.
+# Builds and checks both SDKs and the MCP server on every push to main and on every pull request.
 # Read-only: this workflow can never publish anything.
 on:
   push:
@@ -27,6 +27,26 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
+  mcp:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/mcp
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: The built server starts and refuses a missing key
+        run: |
+          out=$(node dist/index.js 2>&1 </dev/null || true)
+          echo "$out" | grep -q NETSWARE_API_KEY
+
   python:
     runs-on: ubuntu-latest
     defaults:
@@ -51,6 +71,6 @@ jobs:
           persist-credentials: false
       - name: Only SDK files in this repository
         run: |
-          bad=$(git ls-files | grep -vxE 'README\.md|SECURITY\.md|LICENSE|\.gitignore|\.github/workflows/(publish|ci)\.yml|packages/sdk/(README\.md|package\.json|package-lock\.json|tsconfig\.json)|packages/sdk/src/[a-z][a-z0-9-]*\.ts|packages/sdk-python/(README\.md|pyproject\.toml)|packages/sdk-python/netsware/__init__\.py' || true)
+          bad=$(git ls-files | grep -vxE 'README\.md|SECURITY\.md|LICENSE|\.gitignore|\.github/workflows/(publish|ci)\.yml|packages/sdk/(README\.md|package\.json|package-lock\.json|tsconfig\.json)|packages/sdk/src/[a-z][a-z0-9-]*\.ts|packages/sdk-python/(README\.md|pyproject\.toml)|packages/sdk-python/netsware/__init__\.py|packages/mcp/(README\.md|LICENSE|package\.json|package-lock\.json|tsconfig\.json|build\.mjs|gen-licenses\.mjs|\.gitignore)|packages/mcp/src/[a-z][a-z0-9-]*\.ts' || true)
           if [ -n "$bad" ]; then echo "Files not on the allowed list:"; echo "$bad"; exit 1; fi
           echo "All files are on the allowed list."

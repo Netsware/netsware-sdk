@@ -4,7 +4,7 @@
  */
 
 import crypto from 'node:crypto';
-import type { Http } from './client.js';
+import { pathSegment, type Http } from './client.js';
 import type { RegisterWebhookInput, VerifyWebhookInput } from './types.js';
 
 /** One product↔event pairing an endpoint subscribes to. */
@@ -33,16 +33,16 @@ export class WebhooksClient {
   /** Edit an endpoint in place. The URL and signing secret are preserved; the
    *  `events` array (when given) fully replaces the endpoint's event set. */
   async updateEndpoint(endpointId: string, changes: { url?: string; is_active?: boolean; events?: WebhookEventRef[] }): Promise<unknown> {
-    return this.http.request('PATCH', `/v1/webhooks/endpoints/${endpointId}`, { body: changes });
+    return this.http.request('PATCH', `/v1/webhooks/endpoints/${pathSegment(endpointId)}`, { body: changes });
   }
   async deleteEndpoint(endpointId: string): Promise<unknown> {
-    return this.http.request('DELETE', `/v1/webhooks/endpoints/${endpointId}`);
+    return this.http.request('DELETE', `/v1/webhooks/endpoints/${pathSegment(endpointId)}`);
   }
   async testEndpoint(endpointId: string): Promise<unknown> {
-    return this.http.request('POST', `/v1/webhooks/endpoints/${endpointId}/test`);
+    return this.http.request('POST', `/v1/webhooks/endpoints/${pathSegment(endpointId)}/test`);
   }
   async endpointDeliveries(endpointId: string): Promise<unknown> {
-    return this.http.request('GET', `/v1/webhooks/endpoints/${endpointId}/deliveries`);
+    return this.http.request('GET', `/v1/webhooks/endpoints/${pathSegment(endpointId)}/deliveries`);
   }
 
   // ── Single-event (legacy): kept for back-compat; prefer endpoints ───────
@@ -55,13 +55,13 @@ export class WebhooksClient {
     return this.http.request('GET', '/v1/webhooks');
   }
   async delete(id: string): Promise<unknown> {
-    return this.http.request('DELETE', `/v1/webhooks/${id}`);
+    return this.http.request('DELETE', `/v1/webhooks/${pathSegment(id)}`);
   }
   async test(id: string): Promise<unknown> {
-    return this.http.request('POST', `/v1/webhooks/${id}/test`);
+    return this.http.request('POST', `/v1/webhooks/${pathSegment(id)}/test`);
   }
   async deliveries(id: string): Promise<unknown> {
-    return this.http.request('GET', `/v1/webhooks/${id}/deliveries`);
+    return this.http.request('GET', `/v1/webhooks/${pathSegment(id)}/deliveries`);
   }
 }
 

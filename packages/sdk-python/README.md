@@ -115,7 +115,8 @@ if held["held_reason"] == "job_limit_reached":
 
 ## Errors
 
-Non-2xx responses raise `NetswareError` with `status` and `code`. If a non-2xx answer is not the API's
+Non-2xx responses raise `NetswareError` with `status`, `code`, `retry_after` (seconds from a
+`Retry-After` header on 429 and 503, otherwise `None`) and `body` (the API's full JSON error). If a non-2xx answer is not the API's
 own JSON, such as a gateway's HTML error page during a short outage, `code` is `request_failed`
 and `status` is the HTTP status. Timeouts and connection failures raise the standard Python errors,
 not `NetswareError`.
@@ -123,8 +124,19 @@ not `NetswareError`.
 ## Configuration
 
 ```python
-client = Netsware("nw_live_xxx", base_url="https://app.netsware.com", timeout=30.0)
+client = Netsware("nw_live_xxx", base_url="https://app.netsware.com", timeout=30.0,
+                  user_agent_suffix="my-app/1.2.0")
 ```
+
+Other job fields go in by their API name, for example
+`client.jobs.recurring(url=..., cron=..., timezone=..., method="PUT", group_id="grp_...", success_match="ok")`.
+`client.hours.list_schedules(status="active", country="US", limit=50)` filters and pages schedules.
+The client uses its own URL opener (no redirects), so `urllib.request.install_opener` does not apply
+to it; proxy settings from the environment are read when the module is imported.
+
+Ids are encoded before they go into a request path, so an id can never point a call at a
+different endpoint. The client never follows redirects, so your API key is only ever sent to the
+API address you configured.
 
 Full API reference: <https://netsware.com/docs>.
 

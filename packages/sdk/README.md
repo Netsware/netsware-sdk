@@ -157,10 +157,36 @@ console.log(m.totals.runs, m.current.active_jobs);
 ## Errors
 
 Non-2xx responses throw `NetswareError` with `status`, `code`, `message`, and
-optional `details` (field-level validation errors). If a non-2xx answer is not the API's
+optional `details` (field-level validation errors). `retryAfter` is the number of seconds from a
+`Retry-After` header (on 429 and 503), otherwise `null`, and `body` is the API's full JSON error
+(including `docs` and `help` where given). If a non-2xx answer is not the API's
 own JSON, such as a gateway's HTML error page during a short outage, `code` is `request_failed`
 and `status` is the HTTP status. Timeouts and connection failures raise the standard Node.js errors,
 not `NetswareError`.
+
+## Timeouts, cancellation and safety
+
+```ts
+// One call with its own timeout and an AbortSignal:
+const ac = new AbortController();
+const job = await client.withOptions({ signal: ac.signal, timeoutMs: 5000 }).jobs.get(jobId);
+
+// Name your app in the User-Agent:
+const named = new Netsware('nw_live_xxx', { userAgentSuffix: 'my-app/1.2.0' });
+
+// Use your own fetch (a wrapper, a polyfill), for all calls or for one scoped client:
+const custom = new Netsware('nw_live_xxx', { fetch: myFetch });
+```
+
+A custom `fetch` must pass the request's `redirect` and `signal` options through unchanged: the
+client asks for redirects to be refused and uses the signal for timeouts and cancellation. A
+redirect that comes back anyway is still reported as `redirect_refused`.
+
+Ids are encoded before they go into a request path, so an id can never point a call at a
+different endpoint. The client never follows redirects, so your API key is only ever sent to the
+API address you configured.
+A redirect answer is reported as `NetswareError` with `code` `redirect_refused`. A timeout rejects
+with an `AbortError` whose name is `TimeoutError`.
 
 ## License
 

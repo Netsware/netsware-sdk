@@ -1,0 +1,52 @@
+{
+  "name": "netsware-mcp",
+  "version": "0.1.0",
+  "description": "Netsware MCP server: business hours, public holidays and scheduled jobs for AI assistants (Claude, Cursor, VS Code)",
+  "type": "module",
+  "bin": {
+    "netsware-mcp": "dist/index.js"
+  },
+  "files": [
+    "dist/index.js",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md"
+  ],
+  "homepage": "https://netsware.com/docs",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Netsware/netsware-sdk.git",
+    "directory": "packages/mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/Netsware/netsware-sdk/issues"
+  },
+  "author": "Netsware Cloud Solutions LLP",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "netsware",
+    "business-hours",
+    "holidays",
+    "scheduled-jobs",
+    "cron",
+    "claude",
+    "cursor"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "node build.mjs && node gen-licenses.mjs",
+    "prepublishOnly": "npm run typecheck && npm run build"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@types/node": "22.20.8",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3",
+    "zod": "4.6.7"
+  }
+}
