@@ -62,6 +62,11 @@ const weekly = await client.jobs.recurring({
   timezone: 'America/New_York',
 });
 
+// paused: true creates a one-time or recurring job paused; it runs only after jobs.resume(id)
+const later = await client.jobs.recurring({
+  url: 'https://example.com/webhook', cron: '0 9 * * MON-FRI', timezone: 'Europe/London', paused: true,
+});
+
 const onboarding = await client.jobs.sequence({
   name: 'User onboarding',
   timezone: 'Asia/Kolkata',

@@ -1,6 +1,6 @@
 {
   "name": "netsware-sdk",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Official Netsware SDK for the Business Hours and Scheduled Jobs APIs",
   "type": "module",
   "main": "./dist/index.js",

@@ -14,7 +14,7 @@ import { UsageClient } from './usage.js';
 
 const DEFAULT_BASE_URL = 'https://app.netsware.com';
 
-export const SDK_VERSION = '2.4.0';
+export const SDK_VERSION = '2.5.0';
 
 /** Error thrown when the API returns a non-2xx response. */
 export class NetswareError extends Error {

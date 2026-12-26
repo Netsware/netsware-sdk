@@ -130,6 +130,7 @@ client = Netsware("nw_live_xxx", base_url="https://app.netsware.com", timeout=30
 
 Other job fields go in by their API name, for example
 `client.jobs.recurring(url=..., cron=..., timezone=..., method="PUT", group_id="grp_...", success_match="ok")`.
+`paused=True` on `schedule` or `recurring` creates the job paused; it runs only after `client.jobs.resume(job_id)`.
 `client.hours.list_schedules(status="active", country="US", limit=50)` filters and pages schedules.
 The client uses its own URL opener (no redirects), so `urllib.request.install_opener` does not apply
 to it; proxy settings from the environment are read when the module is imported.

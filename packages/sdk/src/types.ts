@@ -138,6 +138,11 @@ export interface ScheduleJobInput extends JobCommonInput {
   /** One form, many zones: creates one job per timezone. */
   timezones?: string[];
   payload?: Record<string, unknown>;
+  /**
+   * `true` creates the job paused (status `paused`): it does not run until you resume it.
+   * The reply's `status` is `paused` when it worked; check it if you point `baseUrl` at another server.
+   */
+  paused?: boolean;
 }
 
 export interface RecurringJobInput extends JobCommonInput {
@@ -156,6 +161,11 @@ export interface RecurringJobInput extends JobCommonInput {
   timingMode?: 'exact' | 'jitter';
   /** 1 to 3600. Required when `timingMode` is `jitter`. */
   jitterSeconds?: number;
+  /**
+   * `true` creates the job paused (status `paused`): it does not run until you resume it.
+   * The reply's `status` is `paused` when it worked; check it if you point `baseUrl` at another server.
+   */
+  paused?: boolean;
 }
 
 export interface SequenceStepInput {

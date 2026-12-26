@@ -408,7 +408,7 @@ export function buildTools(version: string): ToolDef[] {
 
   tools.push({
     name: 'netsware_create_job', title: 'Create a job', tier: 'write', kind: 'write', catalog: ['jobs.create', 'jobs.pause'], annotations: WRITE,
-    description: 'Creates a job that calls a URL: "once" at a local date-time (run_at), "recurring" on a cron expression, or a "sequence" of steps with delays. Link business_hours_schedule_ids so it only runs while those schedules are open: a run that falls outside them waits for the next opening (over weekends and public holidays), it is not skipped. Times are in the job\'s own timezone. Set paused=true (once and recurring jobs) to pause it in the same call, right after it is created (a job due within the next few seconds could still run once first).',
+    description: 'Creates a job that calls a URL: "once" at a local date-time (run_at), "recurring" on a cron expression, or a "sequence" of steps with delays. Link business_hours_schedule_ids so it only runs while those schedules are open: a run that falls outside them waits for the next opening (over weekends and public holidays), it is not skipped. Times are in the job\'s own timezone. Set paused=true (once and recurring jobs) to create it paused: it does not run until resumed.',
     input: z.object({
       type: z.enum(['once', 'recurring', 'sequence']),
       timezone,
@@ -420,7 +420,7 @@ export function buildTools(version: string): ToolDef[] {
       payload: payload.optional(),
       steps: z.array(z.object({ delay: z.number().int().min(0).max(100_000), delay_unit: z.enum(['minutes', 'hours', 'days']), url: httpUrl, payload: payload.optional() }).strict()).min(1).max(50).optional()
         .describe('sequence: each step\'s delay counts from when the job is created, not from the step before (step 2 three days after step 1 at day 2 is delay 5 days)'),
-      paused: z.boolean().default(false).describe('true: pause the job in the same call, right after it is created'),
+      paused: z.boolean().default(false).describe('true: create the job paused (once and recurring); it does not run until resumed'),
       ...jobCommon,
     }).strict().superRefine((a, c) => {
       const need = (cond: boolean, path: string, message: string) => { if (!cond) c.addIssue({ code: 'custom', path: [path], message }); };
@@ -436,14 +436,16 @@ export function buildTools(version: string): ToolDef[] {
     async run(a, ctx) {
       await guardWrite(a, a, [a.url, ...(a.steps ?? []).map((s: any) => s.url)], a.group_id, ctx);
       let job: unknown;
-      if (a.type === 'once') job = await ctx.api.jobs.schedule({ ...common(a), url: a.url, runAt: a.run_at, timezone: a.timezone, payload: a.payload });
-      else if (a.type === 'recurring') job = await ctx.api.jobs.recurring({ ...common(a), url: a.url, cron: a.cron, timezone: a.timezone, payload: a.payload, timingMode: a.timing_mode, jitterSeconds: a.jitter_seconds });
+      if (a.type === 'once') job = await ctx.api.jobs.schedule({ ...common(a), url: a.url, runAt: a.run_at, timezone: a.timezone, payload: a.payload, paused: a.paused || undefined });
+      else if (a.type === 'recurring') job = await ctx.api.jobs.recurring({ ...common(a), url: a.url, cron: a.cron, timezone: a.timezone, payload: a.payload, timingMode: a.timing_mode, jitterSeconds: a.jitter_seconds, paused: a.paused || undefined });
       else job = await ctx.api.jobs.sequence({ ...common(a), timezone: a.timezone, steps: a.steps.map((s: any) => ({ delay: s.delay, delayUnit: s.delay_unit, url: s.url, payload: s.payload })) });
       const created = job as Record<string, any>;
       if (!a.paused) return { job: jobDetail(created) };
-      // The API has no "create paused", so the pause follows at once. The job already exists:
-      // a pause that fails or gets no answer is reported as a possibly live job, never thrown (a
-      // throw would hide the new id). Only a reply that says "paused" counts as paused.
+      // The API creates it paused in the same call. Only a reply that says "paused" counts; if it
+      // does not (an older API), the pause follows at once. The job already exists: a pause that
+      // fails or gets no answer is reported as a possibly live job, never thrown (a throw would
+      // hide the new id).
+      if (created?.status === 'paused' && typeof created.id === 'string' && ID_PATTERNS.job.test(created.id)) return { job: jobDetail(created), paused: true };
       const live = (reason: string) => ({
         job: jobDetail(created), paused: false,
         warning: `The job was created but pausing it ${reason}, so it may be LIVE and run on its schedule. Tell the user, check it with netsware_get_job and pause it with netsware_pause_job${typeof created.id === 'string' && ID_PATTERNS.job.test(created.id) ? ` (job_id ${created.id})` : ''}.`,

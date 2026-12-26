@@ -1,6 +1,6 @@
 {
   "name": "netsware-mcp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Netsware MCP server: business hours, public holidays and scheduled jobs for AI assistants (Claude, Cursor, VS Code)",
   "type": "module",
   "bin": {

@@ -50,6 +50,7 @@ export class JobsClient {
         timezone: input.timezone,
         timezones: input.timezones,
         payload: input.payload,
+        paused: input.paused,
       },
     });
   }
@@ -67,6 +68,7 @@ export class JobsClient {
         payload: input.payload,
         timing_mode: input.timingMode,
         jitter_seconds: input.jitterSeconds,
+        paused: input.paused,
       },
     });
   }

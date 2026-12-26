@@ -10,7 +10,7 @@ import { ConfirmTokens, RateLimiter } from './guards.js';
 import { fail, ok, type ToolResult } from './result.js';
 import { buildTools, toolsForMode, type ToolDef } from './tools.js';
 
-export const MCP_VERSION = '0.1.0';
+export const MCP_VERSION = '0.2.0';
 const READ_TIMEOUT_MS = 15_000;
 const WRITE_TIMEOUT_MS = 30_000;
 

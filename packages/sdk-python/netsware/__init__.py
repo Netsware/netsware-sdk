@@ -41,7 +41,7 @@ from typing import Any, List, Optional
 
 __all__ = ["Netsware", "NetswareError", "verify_webhook", "SDK_VERSION"]
 
-SDK_VERSION = "2.4.0"
+SDK_VERSION = "2.5.0"
 DEFAULT_BASE_URL = "https://app.netsware.com"
 _UA_SUFFIX = re.compile(r"^[\x21-\x7e][\x20-\x7e]{0,99}$")
 
@@ -247,7 +247,8 @@ class _Jobs:
         """Schedule a one-time job. Pass ``timezones`` (list) for one per zone. ``extra`` takes
         any other job field by its API name: ``method``, ``business_hours_schedule_ids``,
         ``business_hours_match``, ``group_id``, ``notify_channel_ids``, ``success_match``,
-        ``success_match_mode``."""
+        ``success_match_mode``, ``paused`` (``True`` creates it paused: it does not run until
+        resumed)."""
         return self._http.request("POST", "/v1/jobs", body={
             **extra,
             "type": "once", "name": name, "url": url, "run_at": run_at,
@@ -264,7 +265,8 @@ class _Jobs:
         takes any other job field by its API name: ``method``, ``timeout_seconds``,
         ``success_codes``, ``timing_mode``, ``jitter_seconds``, ``business_hours_schedule_ids``,
         ``business_hours_match``, ``group_id``, ``notify_channel_ids``, ``success_match``,
-        ``success_match_mode``.
+        ``success_match_mode``, ``paused`` (``True`` creates it paused: it does not run until
+        resumed).
 
         ``retry`` is accepted but not used: a recurring job is not retried within a run. A
         failed run sends its failure alert and the job runs again at its next scheduled time.

@@ -66,8 +66,8 @@ deferred (waiting for business hours) runs across all jobs; successful runs are 
 with `netsware_list_job_runs`.
 
 Write: `netsware_create_schedule`, `netsware_update_schedule`, `netsware_create_job` (for a
-one-time or recurring job, `paused: true` pauses it in the same call, right after it is created;
-a job due within seconds could still run once first), `netsware_update_job` (a deleted job cannot
+one-time or recurring job, `paused: true` creates it paused, so it does not run until it is
+resumed), `netsware_update_job` (a deleted job cannot
 be changed; a new run time on a paused, completed or failed one-time job re-activates it, and the
 result says so), `netsware_pause_job`,
 `netsware_resume_job`, `netsware_run_job_test` (really calls the job's URL once, counts as a test
@@ -106,8 +106,8 @@ prompt on for delete and change tools. A deleted schedule can be restored in the
 - **Text from your data is marked as data.** Job names, payloads, error messages and response
   bodies come back inside an `_untrusted` object, cut short, and the assistant is told never to follow
   instructions found there.
-- **Local limits.** At most 30 calls a minute, 300 an hour, 30 change calls an hour (a create with
-  `paused: true` is one call that sends two changes) and 5 test runs or retries an hour per server
+- **Local limits.** At most 30 calls a minute, 300 an hour, 30 change calls an hour and
+  5 test runs or retries an hour per server
   process. You can lower them (see below). Your plan's limits apply too.
 - **No automatic repeat of changes.** If a change request was sent but got no answer or a server
   error, the result says the outcome is unknown and asks the assistant to check before trying
